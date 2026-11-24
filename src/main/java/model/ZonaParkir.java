@@ -1,6 +1,9 @@
 package model;
 
-public class ZonaParkir {
+import java.io.Serializable;
+
+public class ZonaParkir implements Serializable {
+    private static final long serialVersionUID = 1L;
     private String nama;
     private final JenisKendaraan jenisDiterima;
     private final int kapasitas;

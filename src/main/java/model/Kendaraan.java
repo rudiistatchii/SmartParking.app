@@ -1,10 +1,12 @@
 package model;
 
+import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
 // Superclass untuk Motor dan Mobil
-public class Kendaraan {
+public class Kendaraan implements Serializable {
+    private static final long serialVersionUID = 1L;
     private static final DateTimeFormatter FORMAT =
             DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
 

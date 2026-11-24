@@ -3,6 +3,7 @@ package model;
 import java.time.LocalDateTime;
 
 public class Mobil extends Kendaraan {
+    private static final long serialVersionUID = 1L;
     private static final long TARIF_PER_JAM = 5000;
 
     public Mobil(String nomorPolisi, String namaZona) {

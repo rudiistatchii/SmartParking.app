@@ -5,6 +5,7 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
+import javafx.scene.control.Alert.AlertType;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -25,7 +26,9 @@ public class SmartParkApp extends Application {
 
     @Override
     public void start(Stage primaryStage) {
-        // 1. Inisialisasi Controls
+        // ==========================================
+        // 1. FORM INPUT & KONTROL UI
+        // ==========================================
         Label labelJudul = new Label("SMART PARKING");
 
         Label labelNopolMasuk = new Label("Nomor Polisi:");
@@ -33,19 +36,55 @@ public class SmartParkApp extends Application {
         fieldNopolMasuk.setPromptText("Contoh: BE 1234 AB");
         Button btnMasukMotor = new Button("Masuk (Motor)");
         Button btnMasukMobil = new Button("Masuk (Mobil)");
+        Button btnResetMasuk = new Button("Reset");
 
         Label labelNopolKeluar = new Label("Nomor Polisi:");
         TextField fieldNopolKeluar = new TextField();
         fieldNopolKeluar.setPromptText("Nomor polisi yang keluar");
         Button btnKeluar = new Button("Keluar");
+        Button btnResetKeluar = new Button("Reset");
 
-        // 2. Event Handling pada Tombol
+        // Tombol fitur File I/O & Serialization (Modul 11)
+        Button btnLihatLog = new Button("Buka File Log (.txt)");
+        Button btnSimpanObjek = new Button("Simpan Objek (.dat)");
+
+        // ==========================================
+        // 2. EVENT HANDLING: TOMBOL MASUK, KELUAR, & FILE HANDLING
+        // ==========================================
         btnMasukMotor.setOnAction(e -> prosesMasuk(fieldNopolMasuk, JenisKendaraan.MOTOR));
         btnMasukMobil.setOnAction(e -> prosesMasuk(fieldNopolMasuk, JenisKendaraan.MOBIL));
         btnKeluar.setOnAction(e -> prosesKeluar(fieldNopolKeluar));
 
-        // 3. Menata Controls ke dalam Layout
-        HBox boxTombolMasuk = new HBox(10, btnMasukMotor, btnMasukMobil);
+        // Event Handling File Handling: Membaca teks log_parkir.txt dengan Scanner
+        btnLihatLog.setOnAction(e -> {
+            String isiLog = service.bacaLogTeks();
+            tampilkanAlert(AlertType.INFORMATION, "Catatan Log Parkir (log_parkir.txt)", isiLog);
+        });
+
+        // Event Handling File Handling: Serialisasi objek ke data_parkir.dat
+        btnSimpanObjek.setOnAction(e -> {
+            service.simpanDataObjek();
+            tampilkanAlert(AlertType.INFORMATION, "Serialisasi Berhasil",
+                    "Seluruh data zona dan kendaraan parkir berhasil disimpan ke 'data_parkir.dat'!");
+        });
+
+        // ==========================================
+        // 3. EVENT HANDLING: TOMBOL RESET
+        // ==========================================
+        btnResetMasuk.setOnAction(e -> {
+            fieldNopolMasuk.clear();
+            fieldNopolMasuk.requestFocus();
+        });
+
+        btnResetKeluar.setOnAction(e -> {
+            fieldNopolKeluar.clear();
+            fieldNopolKeluar.requestFocus();
+        });
+
+        // ==========================================
+        // 4. TATA LETAK FORM DENGAN GRIDPANE & HBOX
+        // ==========================================
+        HBox boxTombolMasuk = new HBox(10, btnMasukMotor, btnMasukMobil, btnResetMasuk);
 
         GridPane formMasuk = new GridPane();
         formMasuk.setHgap(10);
@@ -55,8 +94,11 @@ public class SmartParkApp extends Application {
         formMasuk.add(fieldNopolMasuk, 1, 0);
         formMasuk.add(boxTombolMasuk, 1, 1);
 
-        HBox formKeluar = new HBox(10, labelNopolKeluar, fieldNopolKeluar, btnKeluar);
+        HBox formKeluar = new HBox(10, labelNopolKeluar, fieldNopolKeluar, btnKeluar, btnResetKeluar);
         formKeluar.setAlignment(Pos.CENTER);
+
+        HBox boxFileHandling = new HBox(10, btnLihatLog, btnSimpanObjek);
+        boxFileHandling.setAlignment(Pos.CENTER);
 
         VBox rootLayout = new VBox();
         rootLayout.setSpacing(12);
@@ -64,45 +106,95 @@ public class SmartParkApp extends Application {
         rootLayout.setAlignment(Pos.CENTER);
         rootLayout.getChildren().addAll(
                 labelJudul,
-                new Label("Kendaraan Masuk"), formMasuk,
-                new Label("Kendaraan Keluar"), formKeluar,
+                new Label("--- Form Kendaraan Masuk ---"), formMasuk,
+                new Label("--- Form Kendaraan Keluar ---"), formKeluar,
                 labelHasil,
-                new Label("Dashboard Parkir"), labelDashboard,
+                new Label("--- Dashboard Parkir ---"), labelDashboard,
+                new Label("--- File Handling & Riwayat (Modul 11) ---"), boxFileHandling,
                 labelRiwayat);
 
         perbarui();
 
-        // 4. Memasang Layout ke dalam Scene
-        Scene scene = new Scene(rootLayout, 560, 480);
+        // ==========================================
+        // 5. KONFIGURASI SCENE & STAGE
+        // ==========================================
+        Scene scene = new Scene(rootLayout, 620, 560);
 
-        // 5. Mengonfigurasi Stage
-        primaryStage.setTitle("SmartParking");
+        primaryStage.setTitle("SmartParking - Praktikum PBO");
         primaryStage.setScene(scene);
         primaryStage.setResizable(false);
         primaryStage.show();
     }
 
     private void prosesMasuk(TextField fieldNopol, JenisKendaraan jenis) {
+        String strNopol = fieldNopol.getText().trim();
+
+        // A. Validasi Kolom Kosong
+        if (strNopol.isEmpty()) {
+            tampilkanAlert(AlertType.WARNING, "Peringatan", "Nomor polisi wajib diisi!");
+            return;
+        }
+
+        // B. Validasi Pola Nomor Polisi (Regex)
+        if (!strNopol.matches("^[a-zA-Z]{1,2}\\s*\\d{1,4}\\s*[a-zA-Z]{0,3}$")) {
+            tampilkanAlert(AlertType.WARNING, "Peringatan", "Format nomor polisi tidak valid!\nContoh format yang benar: BE 1234 AB");
+            return;
+        }
+
+        // C. Error Handling & Eksekusi Simpan
         try {
-            Kendaraan k = service.kendaraanMasuk(fieldNopol.getText(), jenis);
-            labelHasil.setText("Berhasil masuk: " + k);
+            Kendaraan k = service.kendaraanMasuk(strNopol, jenis);
+
+            // D. Alert Dialog Sukses
+            String pesanSukses = "Data Kendaraan Berhasil Disimpan!\n\n"
+                    + "No. Polisi  : " + k.getNomorPolisi() + "\n"
+                    + "Jenis       : " + k.getJenis() + "\n"
+                    + "Zona Parkir : " + k.getNamaZona() + "\n"
+                    + "Waktu Masuk : " + k.getWaktuMasukFormatted();
+
+            tampilkanAlert(AlertType.INFORMATION, "Pendaftaran Masuk Berhasil", pesanSukses);
+
             fieldNopol.clear();
+            labelHasil.setText("Berhasil masuk: " + k);
             perbarui();
         } catch (IllegalArgumentException ex) {
-            tampilkanPeringatan(ex.getMessage());
+            tampilkanAlert(AlertType.WARNING, "Peringatan", ex.getMessage());
+        } catch (Exception ex) {
+            tampilkanAlert(AlertType.ERROR, "Kesalahan Sistem", "Terjadi kesalahan: " + ex.getMessage());
         }
     }
 
     private void prosesKeluar(TextField fieldNopol) {
+        String strNopol = fieldNopol.getText().trim();
+
+        // A. Validasi Kolom Kosong
+        if (strNopol.isEmpty()) {
+            tampilkanAlert(AlertType.WARNING, "Peringatan", "Nomor polisi kendaraan keluar wajib diisi!");
+            return;
+        }
+
+        // B. Error Handling & Eksekusi Transaksi Keluar
         try {
-            TransaksiParkir t = service.kendaraanKeluar(fieldNopol.getText());
+            TransaksiParkir t = service.kendaraanKeluar(strNopol);
+
+            // C. Alert Dialog Sukses
+            String pesanSukses = "Kendaraan Berhasil Keluar!\n\n"
+                    + "No. Polisi  : " + t.getKendaraan().getNomorPolisi() + "\n"
+                    + "Zona Parkir : " + t.getKendaraan().getNamaZona() + "\n"
+                    + "Durasi      : " + t.getDurasiFormatted() + "\n"
+                    + "Total Biaya : Rp" + t.getBiaya();
+
+            tampilkanAlert(AlertType.INFORMATION, "Pembayaran Berhasil", pesanSukses);
+
+            fieldNopol.clear();
             labelHasil.setText("Keluar: " + t.getKendaraan().getNomorPolisi()
                     + " | Durasi: " + t.getDurasiFormatted()
                     + " | Biaya: Rp" + t.getBiaya());
-            fieldNopol.clear();
             perbarui();
         } catch (IllegalArgumentException ex) {
-            tampilkanPeringatan(ex.getMessage());
+            tampilkanAlert(AlertType.WARNING, "Peringatan", ex.getMessage());
+        } catch (Exception ex) {
+            tampilkanAlert(AlertType.ERROR, "Kesalahan Sistem", "Terjadi kesalahan: " + ex.getMessage());
         }
     }
 
@@ -114,12 +206,14 @@ public class SmartParkApp extends Application {
         }
         labelDashboard.setText(teks);
         labelRiwayat.setText("Total transaksi: " + service.getRiwayat().size()
-                + " | Total pendapatan: Rp" + service.getTotalPendapatan());
+                + " | Total pendapatan: Rp" + service.getTotalPendapatan()
+                + "\n[Persistensi: data_parkir.dat | Log: log_parkir.txt]");
     }
 
-    private void tampilkanPeringatan(String pesan) {
-        Alert alert = new Alert(Alert.AlertType.WARNING);
-        alert.setTitle("Peringatan");
+    // Helper method untuk menampilkan dialog Alert secara dinamis (sesuai modul PBO)
+    private void tampilkanAlert(AlertType tipe, String judul, String pesan) {
+        Alert alert = new Alert(tipe);
+        alert.setTitle(judul);
         alert.setHeaderText(null);
         alert.setContentText(pesan);
         alert.showAndWait();
