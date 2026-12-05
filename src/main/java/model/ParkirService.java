@@ -1,12 +1,6 @@
-package com.mycompany.smartpark;
+package model;
 
-import model.JenisKendaraan;
-import model.Kendaraan;
-import model.Mobil;
-import model.Motor;
-import model.TransaksiParkir;
-import model.ZonaParkir;
-
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -18,12 +12,17 @@ import java.io.ObjectOutputStream;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Scanner;
 
-// Logika aplikasi & File Handling (Materi Pertemuan 11: File I/O & Object Serialization)
-public class ParkirService {
+/**
+ * Layer Model (Service): mengelola logika bisnis parkir, Collection Framework,
+ * custom exception handling, dan persistensi File I/O.
+ */
+public class ParkirService implements LayananParkir {
     private final ArrayList<ZonaParkir> daftarZona = new ArrayList<>();
     private final ArrayList<Kendaraan> kendaraanAktif = new ArrayList<>();
+    private final HashMap<String, Kendaraan> mapKendaraanAktif = new HashMap<>();
     private final ArrayList<TransaksiParkir> riwayat = new ArrayList<>();
 
     public ParkirService() {
@@ -35,12 +34,66 @@ public class ParkirService {
     public ArrayList<Kendaraan> getKendaraanAktif() { return kendaraanAktif; }
     public ArrayList<TransaksiParkir> getRiwayat() { return riwayat; }
 
+    @Override
     public long getTotalPendapatan() {
         long total = 0;
         for (TransaksiParkir t : riwayat) {
             total += t.getBiaya();
         }
         return total;
+    }
+
+    public int getTotalKapasitas() {
+        int total = 0;
+        for (ZonaParkir z : daftarZona) {
+            total += z.getKapasitas();
+        }
+        return total;
+    }
+
+    public int getTotalTerisi() {
+        int total = 0;
+        for (ZonaParkir z : daftarZona) {
+            total += z.getTerisi();
+        }
+        return total;
+    }
+
+    public int getTotalSlotTersedia() {
+        return getTotalKapasitas() - getTotalTerisi();
+    }
+
+    public long getTarifMotor() {
+        return Motor.getTarifDefault();
+    }
+
+    public long getTarifMobil() {
+        return Mobil.getTarifDefault();
+    }
+
+    public void aturTarif(long tarifMotor, long tarifMobil) throws ParkirException {
+        if (tarifMotor <= 0 || tarifMobil <= 0) {
+            throw new ParkirException("Tarif motor dan mobil harus lebih dari 0.");
+        }
+        Motor.setTarifDefault(tarifMotor);
+        Mobil.setTarifDefault(tarifMobil);
+        simpanDataObjek();
+    }
+
+    /**
+     * Mencari daftar kendaraan aktif berdasarkan kata kunci nopol dan filter jenis.
+     */
+    public ArrayList<Kendaraan> cariDaftarAktif(String keyword, JenisKendaraan filterJenis) {
+        String kataKunci = (keyword == null) ? "" : keyword.trim().replaceAll("\\s+", " ").toUpperCase();
+        ArrayList<Kendaraan> hasil = new ArrayList<>();
+        for (Kendaraan k : kendaraanAktif) {
+            boolean cocokNopol = kataKunci.isEmpty() || k.getNomorPolisi().contains(kataKunci);
+            boolean cocokJenis = (filterJenis == null) || (k.getJenis() == filterJenis);
+            if (cocokNopol && cocokJenis) {
+                hasil.add(k);
+            }
+        }
+        return hasil;
     }
 
     public ZonaParkir rekomendasiZona(JenisKendaraan jenis) {
@@ -52,14 +105,23 @@ public class ParkirService {
         return null;
     }
 
+    // Pencarian cepat menggunakan HashMap (key = nomor polisi)
+    @Override
     public Kendaraan cariAktif(String nopol) {
+        if (nopol == null) {
+            return null;
+        }
         String cari = nopol.trim().replaceAll("\\s+", " ").toUpperCase();
-        for (Kendaraan k : kendaraanAktif) {
-            if (k.getNomorPolisi().equals(cari)) {
-                return k;
-            }
+        if (mapKendaraanAktif.containsKey(cari)) {
+            return mapKendaraanAktif.get(cari);
         }
         return null;
+    }
+
+    // Method Overloading (Pertemuan 4 & 7): cariAktif berdasarkan JenisKendaraan
+    @Override
+    public ArrayList<Kendaraan> cariAktif(JenisKendaraan jenis) {
+        return cariDaftarAktif("", jenis);
     }
 
     private ZonaParkir cariZona(String nama) {
@@ -71,20 +133,21 @@ public class ParkirService {
         return null;
     }
 
-    // Melempar IllegalArgumentException jika data tidak valid
-    public Kendaraan kendaraanMasuk(String nopol, JenisKendaraan jenis) {
+    // Melempar Custom Exception (ParkirException) jika data/aturan parkir tidak valid
+    @Override
+    public Kendaraan kendaraanMasuk(String nopol, JenisKendaraan jenis) throws ParkirException {
         if (nopol == null || nopol.trim().isEmpty()) {
-            throw new IllegalArgumentException("Nomor polisi tidak boleh kosong.");
+            throw new ParkirException("Nomor polisi tidak boleh kosong.");
         }
         if (jenis == null) {
-            throw new IllegalArgumentException("Pilih jenis kendaraan terlebih dahulu.");
+            throw new ParkirException("Pilih jenis kendaraan terlebih dahulu.");
         }
         if (cariAktif(nopol) != null) {
-            throw new IllegalArgumentException("Kendaraan dengan nomor polisi itu sudah parkir.");
+            throw new ParkirException("Kendaraan dengan nomor polisi itu sudah parkir.");
         }
         ZonaParkir zona = rekomendasiZona(jenis);
         if (zona == null) {
-            throw new IllegalArgumentException("Maaf, tidak ada zona " + jenis + " yang tersedia (penuh).");
+            throw new ParkirException("Maaf, tidak ada zona " + jenis + " yang tersedia (penuh).");
         }
 
         Kendaraan k;
@@ -95,19 +158,21 @@ public class ParkirService {
         }
         zona.tambahKendaraan();
         kendaraanAktif.add(k);
+        mapKendaraanAktif.put(k.getNomorPolisi(), k);
 
         // Simpan objek secara otomatis agar data tidak hilang (Persistensi)
         simpanDataObjek();
         return k;
     }
 
-    public TransaksiParkir kendaraanKeluar(String nopol) {
+    @Override
+    public TransaksiParkir kendaraanKeluar(String nopol) throws ParkirException {
         if (nopol == null || nopol.trim().isEmpty()) {
-            throw new IllegalArgumentException("Nomor polisi tidak boleh kosong.");
+            throw new ParkirException("Nomor polisi tidak boleh kosong.");
         }
         Kendaraan k = cariAktif(nopol);
         if (k == null) {
-            throw new IllegalArgumentException("Kendaraan tidak ditemukan di area parkir.");
+            throw new ParkirException("Kendaraan tidak ditemukan di area parkir.");
         }
 
         LocalDateTime keluar = LocalDateTime.now();
@@ -118,6 +183,7 @@ public class ParkirService {
         TransaksiParkir t = new TransaksiParkir(k, keluar, biaya);
         riwayat.add(t);
         kendaraanAktif.remove(k);
+        mapKendaraanAktif.remove(k.getNomorPolisi());
 
         ZonaParkir zona = cariZona(k.getNamaZona());
         if (zona != null) {
@@ -134,58 +200,66 @@ public class ParkirService {
     }
 
     // =========================================================================
-    // IMPLEMENTASI MATERI PERTEMUAN 11: FILE I/O TEKS & OBJECT SERIALIZATION
+    // IMPLEMENTASI MATERI PERTEMUAN 10 & 11: FILE I/O, SERIALIZATION, & FINALLY
     // =========================================================================
 
     // 1. FILE I/O TEKS DASAR (Menulis dengan FileWriter)
     public void catatLogTeks(TransaksiParkir t) {
+        FileWriter pipaTulis = null;
         try {
-            // Membuka pipa tulis ke file log_parkir.txt (mode append = true agar menambah ke bawah)
-            FileWriter pipaTulis = new FileWriter("log_parkir.txt", true);
+            pipaTulis = new FileWriter("log_parkir.txt", true);
             pipaTulis.write(t.toString() + "\n");
-            pipaTulis.close();
             System.out.println("Sukses menulis riwayat ke log_parkir.txt");
         } catch (IOException e) {
             System.err.println("Gagal menulis file log: " + e.getMessage());
+        } finally {
+            tutupStream(pipaTulis);
         }
     }
 
     // 2. FILE I/O TEKS DASAR (Membaca dengan File dan Scanner)
     public String bacaLogTeks() {
         StringBuilder isiLog = new StringBuilder();
+        Scanner mesinBaca = null;
         try {
             File fileYangDibaca = new File("log_parkir.txt");
             if (!fileYangDibaca.exists()) {
                 return "File log_parkir.txt belum ada. Lakukan transaksi keluar terlebih dahulu.";
             }
 
-            // Scanner dicolokkan ke objek File fisik
-            Scanner mesinBaca = new Scanner(fileYangDibaca);
+            mesinBaca = new Scanner(fileYangDibaca);
             while (mesinBaca.hasNextLine()) {
                 isiLog.append(mesinBaca.nextLine()).append("\n");
             }
-            mesinBaca.close();
         } catch (FileNotFoundException e) {
             return "Gagal: File log_parkir.txt tidak ditemukan!";
+        } finally {
+            if (mesinBaca != null) {
+                mesinBaca.close();
+            }
         }
         return isiLog.toString();
     }
 
     // 3. OBJECT SERIALIZATION (Membekukan objek ke data_parkir.dat)
     public void simpanDataObjek() {
+        ObjectOutputStream mesinPembeku = null;
         try {
             FileOutputStream fileKeluar = new FileOutputStream("data_parkir.dat");
-            ObjectOutputStream mesinPembeku = new ObjectOutputStream(fileKeluar);
+            mesinPembeku = new ObjectOutputStream(fileKeluar);
 
-            // Serialisasi data zona, kendaraan aktif, dan riwayat transaksi
+            // Serialisasi data zona, kendaraan aktif, riwayat transaksi, dan tarif parkir
             mesinPembeku.writeObject(daftarZona);
             mesinPembeku.writeObject(kendaraanAktif);
             mesinPembeku.writeObject(riwayat);
+            mesinPembeku.writeObject(Motor.getTarifDefault());
+            mesinPembeku.writeObject(Mobil.getTarifDefault());
 
-            mesinPembeku.close();
             System.out.println("Objek data parkir berhasil disimpan ke data_parkir.dat!");
         } catch (Exception e) {
             System.err.println("Gagal menyimpan objek: " + e.getMessage());
+        } finally {
+            tutupStream(mesinPembeku);
         }
     }
 
@@ -198,9 +272,10 @@ public class ParkirService {
             return;
         }
 
+        ObjectInputStream mesinPembangkit = null;
         try {
             FileInputStream fileMasuk = new FileInputStream(fileFisik);
-            ObjectInputStream mesinPembangkit = new ObjectInputStream(fileMasuk);
+            mesinPembangkit = new ObjectInputStream(fileMasuk);
 
             ArrayList<ZonaParkir> zonaDimuat = (ArrayList<ZonaParkir>) mesinPembangkit.readObject();
             ArrayList<Kendaraan> aktifDimuat = (ArrayList<Kendaraan>) mesinPembangkit.readObject();
@@ -211,16 +286,45 @@ public class ParkirService {
 
             kendaraanAktif.clear();
             kendaraanAktif.addAll(aktifDimuat);
+            sinkronkanMapAktif();
 
             riwayat.clear();
             riwayat.addAll(riwayatDimuat);
 
-            mesinPembangkit.close();
+            // Muat tarif tersimpan jika tersedia (tetap aman untuk file data_parkir.dat lama)
+            try {
+                long tarifMotor = (Long) mesinPembangkit.readObject();
+                long tarifMobil = (Long) mesinPembangkit.readObject();
+                Motor.setTarifDefault(tarifMotor);
+                Mobil.setTarifDefault(tarifMobil);
+            } catch (Exception ignored) {
+                // File versi lama belum menyimpan tarif; pakai tarif default
+            }
+
             System.out.println("Objek data parkir berhasil dimuat dari data_parkir.dat!");
         } catch (Exception e) {
             System.err.println("Gagal memuat objek: " + e.getMessage());
             if (daftarZona.isEmpty()) {
                 inisialisasiZonaDefault();
+            }
+        } finally {
+            tutupStream(mesinPembangkit);
+        }
+    }
+
+    private void sinkronkanMapAktif() {
+        mapKendaraanAktif.clear();
+        for (Kendaraan k : kendaraanAktif) {
+            mapKendaraanAktif.put(k.getNomorPolisi(), k);
+        }
+    }
+
+    private void tutupStream(Closeable stream) {
+        if (stream != null) {
+            try {
+                stream.close();
+            } catch (IOException ignored) {
+                // Abaikan error saat menutup stream
             }
         }
     }
