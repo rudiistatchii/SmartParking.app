@@ -4,8 +4,8 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
-// Superclass untuk Motor dan Mobil
-public class Kendaraan implements Serializable {
+// Abstract Superclass untuk Motor dan Mobil (Pertemuan 9: Abstract Class)
+public abstract class Kendaraan implements Serializable {
     private static final long serialVersionUID = 1L;
     private static final DateTimeFormatter FORMAT =
             DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm");
@@ -29,10 +29,8 @@ public class Kendaraan implements Serializable {
         this.waktuMasuk = waktuMasuk;
     }
 
-    // Tarif dasar; di-override oleh subclass
-    public long getTarifPerJam() {
-        return 0;
-    }
+    // Abstract method: wajib di-override oleh subclass Motor dan Mobil
+    public abstract long getTarifPerJam();
 
     public String getNomorPolisi() { return nomorPolisi; }
     public JenisKendaraan getJenis() { return jenis; }

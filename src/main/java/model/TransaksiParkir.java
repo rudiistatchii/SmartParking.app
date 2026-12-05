@@ -23,6 +23,7 @@ public class TransaksiParkir implements Serializable {
     public Kendaraan getKendaraan() { return kendaraan; }
     public LocalDateTime getWaktuMasuk() { return kendaraan.getWaktuMasuk(); }
     public LocalDateTime getWaktuKeluar() { return waktuKeluar; }
+    public String getWaktuKeluarFormatted() { return waktuKeluar.format(FORMAT); }
     public long getBiaya() { return biaya; }
 
     public Duration getDurasi() {
